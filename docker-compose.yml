@@ -1,0 +1,66 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-chat_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-chat_pass}
+      POSTGRES_DB: ${POSTGRES_DB:-chat_db}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-chat_user} -d ${POSTGRES_DB:-chat_db}"]
+      interval: 3s
+      timeout: 3s
+      retries: 5
+    networks:
+      chat-network:
+        aliases:
+          - postgres
+
+  db-migrate:
+    image: python:3.12-slim
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ./database:/database
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-chat_user}:${POSTGRES_PASSWORD:-chat_pass}@postgres:5432/${POSTGRES_DB:-chat_db}
+    command: >
+      sh -c "pip install --no-cache-dir -r /database/requirements.txt &&
+             python /database/migrate.py --seed"
+    networks:
+      chat-network:
+        aliases:
+          - db-migrate
+
+  adminer:
+    image: adminer:4
+    container_name: adminer
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${ADMINER_PORT:-8080}:8080"
+    links:
+      - postgres
+    depends_on:
+      postgres:
+        condition: service_healthy
+      db-migrate:
+        condition: service_completed_successfully
+    environment:
+      ADMINER_DEFAULT_SERVER: postgres
+    networks:
+      chat-network:
+        aliases:
+          - adminer
+
+volumes:
+  postgres-data:
+
+networks:
+  chat-network:
+    driver: bridge
