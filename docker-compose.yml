@@ -38,6 +38,24 @@ services:
         aliases:
           - db-migrate
 
+  backend:
+    build:
+      context: .
+      dockerfile: docker/backend.Dockerfile
+    container_name: backend
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      db-migrate:
+        condition: service_completed_successfully
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-chat_user}:${POSTGRES_PASSWORD:-chat_pass}@postgres:5432/${POSTGRES_DB:-chat_db}
+    networks:
+      chat-network:
+        aliases:
+          - backend
+
   adminer:
     image: adminer:4
     container_name: adminer
