@@ -12,3 +12,12 @@ class MessageResponse(BaseModel):
     content: str
     delivered: bool
     created_at: datetime
+
+
+class ConversationSummary(BaseModel):
+    id: int
+    username: str
+    display_name: str
+    last_message: str
+    last_message_at: datetime
+    unread_count: int
