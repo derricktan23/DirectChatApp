@@ -24,6 +24,21 @@ def _build_message_service(db: Session) -> MessageService:
     )
 
 
+async def _send_error(websocket: WebSocket, detail: str) -> None:
+    await websocket.send_json({"type": "error", "detail": detail})
+
+
+async def _broadcast_presence(user_id: int, presence_status: str) -> None:
+    await manager.broadcast(
+        {
+            "type": "presence",
+            "user_id": user_id,
+            "status": presence_status,
+            "online_users": manager.online_user_ids(),
+        }
+    )
+
+
 async def _deliver_offline_messages(
     websocket: WebSocket,
     user_id: int,
@@ -56,15 +71,12 @@ async def _deliver_offline_messages(
         # receipt could falsely mark concurrent or unpushed messages as delivered.
         if delivered_ids:
             with session_factory() as db:
-                _build_message_service(db).mark_messages_delivered(delivered_ids)
+                _build_message_service(db).mark_delivered(delivered_ids)
 
             for sender_id, message_ids in ids_by_sender.items():
                 await manager.send_to_user(
                     sender_id,
-                    {
-                        "type": "delivered",
-                        "message_ids": message_ids,
-                    },
+                    {"type": "delivered", "message_ids": message_ids},
                 )
 
 
@@ -80,15 +92,11 @@ async def _handle_message_event(
 
     # Guard against booleans (bool is a subclass of int in Python) and missing fields
     if isinstance(recipient_id, bool) or not isinstance(recipient_id, int):
-        await websocket.send_json(
-            {"type": "error", "detail": "recipient_id must be an integer"}
-        )
+        await _send_error(websocket, "recipient_id must be an integer")
         return
 
     if not isinstance(content, str):
-        await websocket.send_json(
-            {"type": "error", "detail": "content must be a string"}
-        )
+        await _send_error(websocket, "content must be a string")
         return
 
     # WHY: Persist the message to PostgreSQL BEFORE attempting the WebSocket push.
@@ -96,8 +104,7 @@ async def _handle_message_event(
     # durable with delivered=False so offline catch-up can deliver it on reconnect.
     try:
         with session_factory() as db:
-            service = _build_message_service(db)
-            saved_message = service.send_message(
+            saved_message = _build_message_service(db).send_message(
                 sender_id=sender_id,
                 recipient_id=recipient_id,
                 content=content,
@@ -108,21 +115,18 @@ async def _handle_message_event(
     except MessageValidationError as exc:
         # WHY: Domain validation errors return an error frame instead of raising so a single
         # bad message does not tear down an otherwise healthy WebSocket connection.
-        await websocket.send_json({"type": "error", "detail": str(exc)})
+        await _send_error(websocket, str(exc))
         return
 
     # Push live to recipient if currently online; offline is normal and not an error
     delivered = await manager.send_to_user(
         recipient_id,
-        {
-            "type": "message",
-            "message": message_data,
-        },
+        {"type": "message", "message": message_data},
     )
 
     if delivered:
         with session_factory() as db:
-            _build_message_service(db).mark_delivered(saved_message.id)
+            _build_message_service(db).mark_delivered([saved_message.id])
         message_data["delivered"] = True
 
     await websocket.send_json(
@@ -153,16 +157,7 @@ async def websocket_endpoint(
         return
 
     await manager.connect(user_id, websocket)
-
-    # Notify all connected clients that this user is now online
-    await manager.broadcast(
-        {
-            "type": "presence",
-            "user_id": user_id,
-            "status": "online",
-            "online_users": manager.online_user_ids(),
-        }
-    )
+    await _broadcast_presence(user_id, "online")
 
     try:
         # Catch up any messages sent while this user was offline
@@ -180,24 +175,17 @@ async def websocket_endpoint(
             try:
                 payload = json.loads(raw_message)
             except json.JSONDecodeError:
-                await websocket.send_json(
-                    {"type": "error", "detail": "Invalid JSON payload"}
-                )
+                await _send_error(websocket, "Invalid JSON payload")
                 continue
 
             if not isinstance(payload, dict):
-                await websocket.send_json(
-                    {"type": "error", "detail": "Message payload must be a JSON object"}
-                )
+                await _send_error(websocket, "Message payload must be a JSON object")
                 continue
 
             msg_type = payload.get("type")
             if msg_type == "echo":
                 await websocket.send_json(
-                    {
-                        "type": "echo",
-                        "content": payload.get("content", ""),
-                    }
+                    {"type": "echo", "content": payload.get("content", "")}
                 )
             elif msg_type == "message":
                 await _handle_message_event(
@@ -207,23 +195,11 @@ async def websocket_endpoint(
                     session_factory=session_factory,
                 )
             else:
-                await websocket.send_json(
-                    {
-                        "type": "error",
-                        "detail": f"Unsupported event type: {msg_type}",
-                    }
-                )
+                await _send_error(websocket, f"Unsupported event type: {msg_type}")
     except WebSocketDisconnect:
         pass
     finally:
         # Only broadcast offline if this exact socket was still the active one for user_id
         removed = await manager.disconnect(user_id, websocket)
         if removed:
-            await manager.broadcast(
-                {
-                    "type": "presence",
-                    "user_id": user_id,
-                    "status": "offline",
-                    "online_users": manager.online_user_ids(),
-                }
-            )
+            await _broadcast_presence(user_id, "offline")

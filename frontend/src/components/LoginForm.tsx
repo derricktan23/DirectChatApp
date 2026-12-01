@@ -54,7 +54,7 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onLoginSuccess }) => {
     <div className="auth-wrapper">
       <div className="auth-card">
         <div className="auth-header">
-          <h1>Relay</h1>
+          <h1>DirectChat</h1>
           <p>1-to-1 Private Real-Time Chat</p>
         </div>
 
