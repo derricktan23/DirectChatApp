@@ -3,13 +3,13 @@ from fastapi import HTTPException, status
 from sqlalchemy.exc import IntegrityError
 
 from app.models.user import User
-from app.repositories.user_repo import UserRepository
+from app.repositories.user_repo import SQLAlchemyUserRepository
 from app.schemas.user import UserCreate
 
 
 # Business logic layer for user registration and authentication
 class UserService:
-    def __init__(self, user_repo: UserRepository) -> None:
+    def __init__(self, user_repo: SQLAlchemyUserRepository) -> None:
         self.user_repo = user_repo
 
     def register_user(self, payload: UserCreate) -> User:

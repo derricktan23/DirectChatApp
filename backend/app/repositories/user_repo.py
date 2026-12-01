@@ -1,4 +1,3 @@
-from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -6,27 +5,8 @@ from sqlalchemy.orm import Session
 from app.models.user import User
 
 
-# Abstract repository: defines what database operations are available for users
-class UserRepository(ABC):
-    @abstractmethod
-    def create(self, username: str, display_name: str) -> User:
-        pass
-
-    @abstractmethod
-    def get_by_id(self, user_id: int) -> User | None:
-        pass
-
-    @abstractmethod
-    def get_by_username(self, username: str) -> User | None:
-        pass
-
-    @abstractmethod
-    def list_all(self) -> Sequence[User]:
-        pass
-
-
-# Concrete repository: executes real database queries using SQLAlchemy
-class SQLAlchemyUserRepository(UserRepository):
+# Executes user queries using SQLAlchemy
+class SQLAlchemyUserRepository:
     def __init__(self, db: Session) -> None:
         self.db = db
 
