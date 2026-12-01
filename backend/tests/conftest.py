@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import sys
 import pytest
+from fastapi.testclient import TestClient
 from httpx import ASGITransport, AsyncClient
 import psycopg
 from sqlalchemy import create_engine, text
@@ -17,7 +18,8 @@ if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
 from database.migrate import apply_migrations
-from app.db.session import get_db
+from app.api.v1.ws import manager as ws_manager
+from app.db.session import get_db, get_session_factory
 from app.main import app
 
 # Determine test database URL (default to localhost on port 5433 or 5432)
@@ -68,3 +70,18 @@ async def client(db_session: Session) -> AsyncGenerator[AsyncClient, None]:
     async with AsyncClient(transport=transport, base_url="http://test") as ac:
         yield ac
     app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def ws_client(db_session: Session) -> Generator[TestClient, None, None]:
+    """Sync TestClient for WebSocket tests using the test Postgres session factory."""
+    def override_get_db() -> Generator[Session, None, None]:
+        yield db_session
+
+    ws_manager.active_connections.clear()
+    app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[get_session_factory] = lambda: TestingSessionLocal
+    with TestClient(app) as tc:
+        yield tc
+    app.dependency_overrides.clear()
+    ws_manager.active_connections.clear()

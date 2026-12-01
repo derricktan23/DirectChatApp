@@ -1,0 +1,98 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+
+export type ConnectionStatus = 'connecting' | 'connected' | 'disconnected';
+
+interface PresenceEvent {
+  type: 'presence';
+  user_id: number;
+  status: 'online' | 'offline';
+  online_users: number[];
+}
+
+interface UseWebSocketResult {
+  connectionStatus: ConnectionStatus;
+  onlineUserIds: number[];
+  sendJson: (payload: Record<string, unknown>) => boolean;
+}
+
+export function useWebSocket(userId: number | null): UseWebSocketResult {
+  const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('disconnected');
+  const [onlineUserIds, setOnlineUserIds] = useState<number[]>([]);
+  const wsRef = useRef<WebSocket | null>(null);
+
+  useEffect(() => {
+    if (userId === null) {
+      setConnectionStatus('disconnected');
+      setOnlineUserIds([]);
+      return;
+    }
+
+    let isCurrent = true;
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const wsUrl = `${protocol}//${window.location.host}/api/v1/ws/${userId}`;
+
+    console.debug('[WS] Connecting to', wsUrl);
+    setConnectionStatus('connecting');
+
+    const socket = new WebSocket(wsUrl);
+    wsRef.current = socket;
+
+    socket.onopen = () => {
+      if (!isCurrent) return;
+      console.debug('[WS] Connected for user', userId);
+      setConnectionStatus('connected');
+    };
+
+    socket.onmessage = (event: MessageEvent<string>) => {
+      if (!isCurrent) return;
+      try {
+        const data = JSON.parse(event.data) as PresenceEvent | Record<string, unknown>;
+        console.debug('[WS] Received event:', data);
+
+        if (data.type === 'presence' && Array.isArray(data.online_users)) {
+          setOnlineUserIds(data.online_users as number[]);
+        }
+      } catch (err) {
+        console.debug('[WS] Failed to parse incoming message:', event.data, err);
+      }
+    };
+
+    socket.onerror = (event) => {
+      if (!isCurrent) return;
+      console.debug('[WS] Socket error:', event);
+    };
+
+    socket.onclose = (event: CloseEvent) => {
+      console.debug('[WS] Disconnected:', { code: event.code, reason: event.reason });
+      if (!isCurrent) return;
+      setConnectionStatus('disconnected');
+    };
+
+    return () => {
+      isCurrent = false;
+      console.debug('[WS] Cleaning up connection for user', userId);
+      if (wsRef.current === socket) {
+        wsRef.current = null;
+      }
+      socket.close(1000, 'Component cleanup');
+    };
+  }, [userId]);
+
+  const sendJson = useCallback((payload: Record<string, unknown>): boolean => {
+    const socket = wsRef.current;
+    if (!socket || socket.readyState !== WebSocket.OPEN) {
+      console.debug('[WS] Cannot send payload; socket is not open:', payload);
+      return false;
+    }
+
+    console.debug('[WS] Sending payload:', payload);
+    socket.send(JSON.stringify(payload));
+    return true;
+  }, []);
+
+  return {
+    connectionStatus,
+    onlineUserIds,
+    sendJson,
+  };
+}
