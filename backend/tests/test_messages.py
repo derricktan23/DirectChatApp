@@ -138,3 +138,33 @@ def test_invalid_payload_keeps_socket_open(ws_client: TestClient) -> None:
         assert ack["type"] == "ack"
         assert ack["client_msg_id"] == "tmp-ok"
         assert ack["message"]["content"] == "Valid message"
+
+
+def test_history_ordering_and_room_isolation(ws_client: TestClient) -> None:
+    alice_id = _create_user(ws_client, "alice", "Alice Tan")
+    bob_id = _create_user(ws_client, "bob", "Bob Lim")
+    charlie_id = _create_user(ws_client, "charlie", "Charlie Day")
+
+    with ws_client.websocket_connect(f"/api/v1/ws/{alice_id}") as ws_alice:
+        _ = ws_alice.receive_json()  # Alice online presence
+
+        ws_alice.send_json(
+            {"type": "message", "recipient_id": bob_id, "content": "First to Bob"}
+        )
+        _ = ws_alice.receive_json()
+
+        ws_alice.send_json(
+            {"type": "message", "recipient_id": charlie_id, "content": "Secret to Charlie"}
+        )
+        _ = ws_alice.receive_json()
+
+        ws_alice.send_json(
+            {"type": "message", "recipient_id": bob_id, "content": "Second to Bob"}
+        )
+        _ = ws_alice.receive_json()
+
+    res = ws_client.get(f"/api/v1/messages/{bob_id}?user_id={alice_id}")
+    assert res.status_code == 200
+    messages = res.json()
+    assert [m["content"] for m in messages] == ["First to Bob", "Second to Bob"]
+    assert messages[0]["id"] < messages[1]["id"]

@@ -18,3 +18,5 @@ This folder contains Postman files for testing the Relay API.
    - **List Users**: `GET /api/v1/users` -> `200 OK`
    - **Get User by ID**: `GET /api/v1/users/1` -> `200 OK`
    - **Login User**: `POST /api/v1/users/login` -> `200 OK`
+   - **Get Conversation History**: `GET /api/v1/messages/2?user_id=1` -> `200 OK`
+   - **Get Sidebar Conversations**: `GET /api/v1/conversations?user_id=1` -> `200 OK`

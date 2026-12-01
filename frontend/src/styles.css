@@ -243,6 +243,12 @@ body {
   border-left: 3px solid var(--primary);
 }
 
+.user-item-info {
+  min-width: 0;
+  flex: 1;
+  margin-right: 10px;
+}
+
 .user-display-name {
   font-weight: 500;
   font-size: 0.95rem;
@@ -251,6 +257,29 @@ body {
 .user-username {
   font-size: 0.8rem;
   color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.user-item-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.unread-badge {
+  background: var(--primary);
+  color: #ffffff;
+  font-size: 0.72rem;
+  font-weight: 700;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .empty-directory {
@@ -394,8 +423,15 @@ body {
 .message-meta {
   font-size: 0.72rem;
   margin-top: 4px;
-  opacity: 0.75;
+  opacity: 0.85;
   text-align: right;
+  display: flex;
+  justify-content: flex-end;
+  gap: 2px;
+}
+
+.delivery-status.delivered {
+  font-weight: 600;
 }
 
 .chat-input-bar {

@@ -1,9 +1,15 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { getConversations, getRoomMessages } from './api/client';
 import { ChatWindow } from './components/ChatWindow';
 import { LoginForm } from './components/LoginForm';
 import { UserDirectory } from './components/UserDirectory';
 import { useWebSocket } from './hooks/useWebSocket';
-import { ChatMessage, makeRoomId, WsServerEvent } from './types/message';
+import {
+  ChatMessage,
+  ConversationSummary,
+  makeRoomId,
+  WsServerEvent,
+} from './types/message';
 import { User } from './types/user';
 import './styles.css';
 
@@ -22,37 +28,138 @@ export function App() {
 
   const [selectedUser, setSelectedUser] = useState<User | null>(null);
   const [messagesByRoom, setMessagesByRoom] = useState<Record<string, ChatMessage[]>>({});
+  const [conversations, setConversations] = useState<ConversationSummary[]>([]);
+  const [unreadCounts, setUnreadCounts] = useState<Record<number, number>>({});
   const [chatError, setChatError] = useState<string | null>(null);
+  const selectedUserIdRef = useRef<number | null>(null);
+  const seenMessageIdsRef = useRef<Set<number>>(new Set());
 
-  const upsertMessage = useCallback((msg: ChatMessage) => {
+  useEffect(() => {
+    selectedUserIdRef.current = selectedUser?.id ?? null;
+  }, [selectedUser]);
+
+  const refreshConversations = useCallback(async (userId: number) => {
+    try {
+      const list = await getConversations(userId);
+      setConversations(list);
+    } catch (err) {
+      console.debug('[API] Failed to load conversations:', err);
+    }
+  }, []);
+
+  // Load sidebar conversation previews on login / refresh
+  useEffect(() => {
+    if (!currentUser) {
+      setConversations([]);
+      return;
+    }
+    refreshConversations(currentUser.id);
+  }, [currentUser, refreshConversations]);
+
+  const mergeMessages = useCallback((roomId: string, incomingList: ChatMessage[]) => {
+    for (const m of incomingList) {
+      seenMessageIdsRef.current.add(m.id);
+    }
+    // WHY: Merging and deduplicating by database message.id sorted ascending prevents
+    // duplicate bubbles if REST history loading races with live WebSocket frames.
     setMessagesByRoom((prev) => {
-      const existing = prev[msg.room_id] ?? [];
-      const idx = existing.findIndex((m) => m.id === msg.id);
-      if (idx >= 0) {
-        const updated = [...existing];
-        updated[idx] = msg;
-        return { ...prev, [msg.room_id]: updated };
+      const byId = new Map<number, ChatMessage>();
+      for (const m of prev[roomId] ?? []) {
+        byId.set(m.id, m);
       }
-      return { ...prev, [msg.room_id]: [...existing, msg] };
+      for (const m of incomingList) {
+        byId.set(m.id, m);
+      }
+      const merged = Array.from(byId.values()).sort((a, b) => a.id - b.id);
+      return { ...prev, [roomId]: merged };
+    });
+  }, []);
+
+  const markMessagesDelivered = useCallback((messageIds: number[]) => {
+    const idSet = new Set(messageIds);
+    setMessagesByRoom((prev) => {
+      let changed = false;
+      const next: Record<string, ChatMessage[]> = {};
+
+      for (const [roomId, msgs] of Object.entries(prev)) {
+        let roomChanged = false;
+        const updatedMsgs = msgs.map((m) => {
+          if (idSet.has(m.id) && !m.delivered) {
+            roomChanged = true;
+            changed = true;
+            return { ...m, delivered: true };
+          }
+          return m;
+        });
+        next[roomId] = roomChanged ? updatedMsgs : msgs;
+      }
+
+      return changed ? next : prev;
     });
   }, []);
 
   const handleWsEvent = useCallback(
     (event: WsServerEvent) => {
-      if (event.type === 'message' || event.type === 'ack') {
+      if (event.type === 'message') {
         setChatError(null);
-        upsertMessage(event.message);
+        const incoming = event.message;
+        const isNewMessage = !seenMessageIdsRef.current.has(incoming.id);
+        mergeMessages(incoming.room_id, [incoming]);
+
+        if (
+          isNewMessage &&
+          incoming.sender_id !== currentUser?.id &&
+          incoming.sender_id !== selectedUserIdRef.current
+        ) {
+          setUnreadCounts((prev) => ({
+            ...prev,
+            [incoming.sender_id]: (prev[incoming.sender_id] ?? 0) + 1,
+          }));
+        }
+
+        if (currentUser) {
+          refreshConversations(currentUser.id);
+        }
+      } else if (event.type === 'ack') {
+        setChatError(null);
+        mergeMessages(event.message.room_id, [event.message]);
+        if (currentUser) {
+          refreshConversations(currentUser.id);
+        }
+      } else if (event.type === 'delivered') {
+        markMessagesDelivered(event.message_ids);
       } else if (event.type === 'error') {
         setChatError(event.detail);
       }
     },
-    [upsertMessage],
+    [currentUser, mergeMessages, markMessagesDelivered, refreshConversations],
   );
 
   const { connectionStatus, onlineUserIds, sendJson } = useWebSocket(
     currentUser?.id ?? null,
     handleWsEvent,
   );
+
+  // Load saved 1-to-1 chat history when selecting a contact or reconnecting
+  useEffect(() => {
+    if (!currentUser || !selectedUser) return;
+    let active = true;
+    const roomId = makeRoomId(currentUser.id, selectedUser.id);
+
+    getRoomMessages(currentUser.id, selectedUser.id)
+      .then((history) => {
+        if (!active) return;
+        mergeMessages(roomId, history);
+      })
+      .catch((err) => {
+        if (!active) return;
+        console.debug('[API] Failed to load room history:', err);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [currentUser, selectedUser, connectionStatus, mergeMessages]);
 
   const handleLoginSuccess = (user: User) => {
     setCurrentUser(user);
@@ -63,6 +170,9 @@ export function App() {
     setCurrentUser(null);
     setSelectedUser(null);
     setMessagesByRoom({});
+    setConversations([]);
+    setUnreadCounts({});
+    seenMessageIdsRef.current.clear();
     setChatError(null);
     localStorage.removeItem('relay_current_user');
   };
@@ -114,9 +224,17 @@ export function App() {
           currentUser={currentUser}
           selectedUser={selectedUser}
           onlineUserIds={onlineUserIds}
+          conversations={conversations}
+          unreadCounts={unreadCounts}
           onSelectUser={(user) => {
             setSelectedUser(user);
             setChatError(null);
+            setUnreadCounts((prev) => {
+              if (!prev[user.id]) return prev;
+              const next = { ...prev };
+              delete next[user.id];
+              return next;
+            });
           }}
         />
         {selectedUser ? (

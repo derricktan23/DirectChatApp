@@ -8,6 +8,15 @@ export interface ChatMessage {
   created_at: string;
 }
 
+export interface ConversationSummary {
+  id: number;
+  username: string;
+  display_name: string;
+  last_message: string;
+  last_message_at: string;
+  unread_count: number;
+}
+
 export type WsServerEvent =
   | {
       type: 'presence';
@@ -23,6 +32,10 @@ export type WsServerEvent =
       type: 'ack';
       client_msg_id?: string | null;
       message: ChatMessage;
+    }
+  | {
+      type: 'delivered';
+      message_ids: number[];
     }
   | {
       type: 'error';

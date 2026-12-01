@@ -1,3 +1,4 @@
+from collections import defaultdict
 import json
 from typing import Any
 from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect, status
@@ -21,6 +22,50 @@ def _build_message_service(db: Session) -> MessageService:
         message_repo=SQLAlchemyMessageRepository(db),
         user_repo=SQLAlchemyUserRepository(db),
     )
+
+
+async def _deliver_offline_messages(
+    websocket: WebSocket,
+    user_id: int,
+    session_factory: sessionmaker[Session],
+) -> None:
+    """Push any undelivered messages to a reconnecting user and notify online senders."""
+    with session_factory() as db:
+        undelivered = _build_message_service(db).get_undelivered_messages(user_id)
+        pending_messages = [
+            MessageResponse.model_validate(msg).model_dump(mode="json")
+            for msg in undelivered
+        ]
+
+    if not pending_messages:
+        return
+
+    delivered_ids: list[int] = []
+    ids_by_sender: dict[int, list[int]] = defaultdict(list)
+
+    try:
+        for message_data in pending_messages:
+            message_data["delivered"] = True
+            await websocket.send_json({"type": "message", "message": message_data})
+            delivered_ids.append(message_data["id"])
+            ids_by_sender[message_data["sender_id"]].append(message_data["id"])
+    finally:
+        # WHY: Mark only the exact message IDs pushed during this catch-up pass and emit
+        # explicit `message_ids` receipts rather than a blanket "all read" flag. New live
+        # messages can arrive concurrently while catch-up runs, so a blanket update or
+        # receipt could falsely mark concurrent or unpushed messages as delivered.
+        if delivered_ids:
+            with session_factory() as db:
+                _build_message_service(db).mark_messages_delivered(delivered_ids)
+
+            for sender_id, message_ids in ids_by_sender.items():
+                await manager.send_to_user(
+                    sender_id,
+                    {
+                        "type": "delivered",
+                        "message_ids": message_ids,
+                    },
+                )
 
 
 async def _handle_message_event(
@@ -120,6 +165,13 @@ async def websocket_endpoint(
     )
 
     try:
+        # Catch up any messages sent while this user was offline
+        await _deliver_offline_messages(
+            websocket=websocket,
+            user_id=user_id,
+            session_factory=session_factory,
+        )
+
         while True:
             raw_message = await websocket.receive_text()
 

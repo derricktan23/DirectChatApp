@@ -31,55 +31,66 @@ export function useWebSocket(
     }
 
     let isCurrent = true;
+    let socket: WebSocket | null = null;
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const wsUrl = `${protocol}//${window.location.host}/api/v1/ws/${userId}`;
 
     console.debug('[WS] Connecting to', wsUrl);
     setConnectionStatus('connecting');
 
-    const socket = new WebSocket(wsUrl);
-    wsRef.current = socket;
-
-    socket.onopen = () => {
+    // WHY: Defer WebSocket creation by one tick so React 18 StrictMode's synthetic
+    // mount->unmount->remount in dev cancels the first timer instead of opening a
+    // throwaway socket that would consume offline catch-up messages before closing.
+    const connectTimer = window.setTimeout(() => {
       if (!isCurrent) return;
-      console.debug('[WS] Connected for user', userId);
-      setConnectionStatus('connected');
-    };
 
-    socket.onmessage = (event: MessageEvent<string>) => {
-      if (!isCurrent) return;
-      try {
-        const data = JSON.parse(event.data) as WsServerEvent;
-        console.debug('[WS] Received event:', data);
+      socket = new WebSocket(wsUrl);
+      wsRef.current = socket;
 
-        if (data.type === 'presence' && Array.isArray(data.online_users)) {
-          setOnlineUserIds(data.online_users);
+      socket.onopen = () => {
+        if (!isCurrent) return;
+        console.debug('[WS] Connected for user', userId);
+        setConnectionStatus('connected');
+      };
+
+      socket.onmessage = (event: MessageEvent<string>) => {
+        if (!isCurrent) return;
+        try {
+          const data = JSON.parse(event.data) as WsServerEvent;
+          console.debug('[WS] Received event:', data);
+
+          if (data.type === 'presence' && Array.isArray(data.online_users)) {
+            setOnlineUserIds(data.online_users);
+          }
+
+          onEventRef.current?.(data);
+        } catch (err) {
+          console.debug('[WS] Failed to parse incoming message:', event.data, err);
         }
+      };
 
-        onEventRef.current?.(data);
-      } catch (err) {
-        console.debug('[WS] Failed to parse incoming message:', event.data, err);
-      }
-    };
+      socket.onerror = (event) => {
+        if (!isCurrent) return;
+        console.debug('[WS] Socket error:', event);
+      };
 
-    socket.onerror = (event) => {
-      if (!isCurrent) return;
-      console.debug('[WS] Socket error:', event);
-    };
-
-    socket.onclose = (event: CloseEvent) => {
-      console.debug('[WS] Disconnected:', { code: event.code, reason: event.reason });
-      if (!isCurrent) return;
-      setConnectionStatus('disconnected');
-    };
+      socket.onclose = (event: CloseEvent) => {
+        console.debug('[WS] Disconnected:', { code: event.code, reason: event.reason });
+        if (!isCurrent) return;
+        setConnectionStatus('disconnected');
+      };
+    }, 0);
 
     return () => {
       isCurrent = false;
+      window.clearTimeout(connectTimer);
       console.debug('[WS] Cleaning up connection for user', userId);
-      if (wsRef.current === socket) {
-        wsRef.current = null;
+      if (socket) {
+        if (wsRef.current === socket) {
+          wsRef.current = null;
+        }
+        socket.close(1000, 'Component cleanup');
       }
-      socket.close(1000, 'Component cleanup');
     };
   }, [userId]);
 
