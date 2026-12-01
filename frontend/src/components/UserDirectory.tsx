@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { listUsers } from '../api/client';
 import { ConversationSummary } from '../types/message';
-import { User } from '../types/user';
+import { getInitials, User } from '../types/user';
 
 interface UserDirectoryProps {
   currentUser: User;
@@ -99,6 +99,7 @@ export const UserDirectory: React.FC<UserDirectoryProps> = ({
                 className={`user-item ${isSelected ? 'selected' : ''}`}
                 onClick={() => onSelectUser(user)}
               >
+                <div className="avatar-circle">{getInitials(user.display_name)}</div>
                 <div className="user-item-info">
                   <div className="user-display-name">{user.display_name}</div>
                   <div className="user-username">
