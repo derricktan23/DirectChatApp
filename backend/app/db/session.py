@@ -18,3 +18,8 @@ def get_db() -> Generator[Session, None, None]:
         yield db
     finally:
         db.close()
+
+
+# FastAPI dependency returning the session factory for short-lived DB checks in WebSockets
+def get_session_factory() -> sessionmaker[Session]:
+    return SessionLocal
