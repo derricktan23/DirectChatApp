@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ConnectionStatus } from '../hooks/useWebSocket';
 import { ChatMessage } from '../types/message';
-import { User } from '../types/user';
+import { getInitials, User } from '../types/user';
 
 interface ChatWindowProps {
   currentUser: User;
@@ -41,12 +41,15 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     <section className="chat-window">
       <div className="chat-header">
         <div className="chat-header-user">
-          <span
-            className={`status-dot ${isRecipientOnline ? 'online' : 'offline'}`}
-            title={isRecipientOnline ? 'Online' : 'Offline'}
-          />
+          <div className="avatar-circle">{getInitials(recipient.display_name)}</div>
           <div>
-            <div className="chat-header-name">{recipient.display_name}</div>
+            <div className="chat-header-name">
+              {recipient.display_name}{' '}
+              <span
+                className={`status-dot ${isRecipientOnline ? 'online' : 'offline'}`}
+                title={isRecipientOnline ? 'Online' : 'Offline'}
+              />
+            </div>
             <div className="chat-header-handle">
               @{recipient.username} · {isRecipientOnline ? 'Online' : 'Offline'}
             </div>

@@ -10,12 +10,12 @@ import {
   makeRoomId,
   WsServerEvent,
 } from './types/message';
-import { User } from './types/user';
+import { getInitials, User } from './types/user';
 import './styles.css';
 
 export function App() {
   const [currentUser, setCurrentUser] = useState<User | null>(() => {
-    const saved = localStorage.getItem('relay_current_user');
+    const saved = localStorage.getItem('directchat_current_user');
     if (saved) {
       try {
         return JSON.parse(saved);
@@ -163,7 +163,7 @@ export function App() {
 
   const handleLoginSuccess = (user: User) => {
     setCurrentUser(user);
-    localStorage.setItem('relay_current_user', JSON.stringify(user));
+    localStorage.setItem('directchat_current_user', JSON.stringify(user));
   };
 
   const handleLogout = () => {
@@ -174,7 +174,7 @@ export function App() {
     setUnreadCounts({});
     seenMessageIdsRef.current.clear();
     setChatError(null);
-    localStorage.removeItem('relay_current_user');
+    localStorage.removeItem('directchat_current_user');
   };
 
   const handleSendMessage = (content: string) => {
@@ -201,7 +201,7 @@ export function App() {
   return (
     <div className="app-container">
       <header className="app-header">
-        <div className="brand-title">Relay</div>
+        <div className="brand-title">DirectChat</div>
         <div className="user-badge">
           <span className={`ws-status ws-${connectionStatus}`}>
             <span
@@ -209,11 +209,14 @@ export function App() {
             />
             {connectionStatus}
           </span>
-          <div>
-            <span className="user-badge-name">{currentUser.display_name}</span>{' '}
-            <span className="user-badge-handle">(@{currentUser.username})</span>
+          <div className="nav-user">
+            <div className="avatar-circle avatar-sm">{getInitials(currentUser.display_name)}</div>
+            <div>
+              <span className="user-badge-name">{currentUser.display_name}</span>{' '}
+              <span className="user-badge-handle">(@{currentUser.username})</span>
+            </div>
           </div>
-          <button type="button" className="btn-secondary" onClick={handleLogout}>
+          <button type="button" className="btn-nav-signout" onClick={handleLogout}>
             Sign Out
           </button>
         </div>
