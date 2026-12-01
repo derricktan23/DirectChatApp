@@ -75,7 +75,15 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
               >
                 <div className={`message-bubble ${isOutgoing ? 'outgoing' : 'incoming'}`}>
                   <div className="message-content">{msg.content}</div>
-                  <div className="message-meta">{timeLabel}</div>
+                  <div className="message-meta">
+                    <span>{timeLabel}</span>
+                    {isOutgoing && (
+                      <span className={`delivery-status ${msg.delivered ? 'delivered' : 'sent'}`}>
+                        {' · '}
+                        {msg.delivered ? 'Delivered' : 'Sent'}
+                      </span>
+                    )}
+                  </div>
                 </div>
               </div>
             );

@@ -1,3 +1,4 @@
+import { ChatMessage, ConversationSummary } from '../types/message';
 import { User, UserCreatePayload, UserLoginPayload } from '../types/user';
 
 const API_BASE = '/api/v1';
@@ -43,4 +44,17 @@ export async function loginUser(payload: UserLoginPayload): Promise<User> {
 export async function listUsers(): Promise<User[]> {
   const res = await fetch(`${API_BASE}/users`);
   return handleResponse<User[]>(res);
+}
+
+export async function getConversations(userId: number): Promise<ConversationSummary[]> {
+  const res = await fetch(`${API_BASE}/conversations?user_id=${userId}`);
+  return handleResponse<ConversationSummary[]>(res);
+}
+
+export async function getRoomMessages(
+  userId: number,
+  peerId: number,
+): Promise<ChatMessage[]> {
+  const res = await fetch(`${API_BASE}/messages/${peerId}?user_id=${userId}`);
+  return handleResponse<ChatMessage[]>(res);
 }
