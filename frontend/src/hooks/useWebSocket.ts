@@ -1,13 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { WsServerEvent } from '../types/message';
 
 export type ConnectionStatus = 'connecting' | 'connected' | 'disconnected';
-
-interface PresenceEvent {
-  type: 'presence';
-  user_id: number;
-  status: 'online' | 'offline';
-  online_users: number[];
-}
 
 interface UseWebSocketResult {
   connectionStatus: ConnectionStatus;
@@ -15,10 +9,19 @@ interface UseWebSocketResult {
   sendJson: (payload: Record<string, unknown>) => boolean;
 }
 
-export function useWebSocket(userId: number | null): UseWebSocketResult {
+export function useWebSocket(
+  userId: number | null,
+  onEvent?: (event: WsServerEvent) => void,
+): UseWebSocketResult {
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('disconnected');
   const [onlineUserIds, setOnlineUserIds] = useState<number[]>([]);
   const wsRef = useRef<WebSocket | null>(null);
+  const onEventRef = useRef(onEvent);
+
+  // Keep latest callback ref so updating state handlers does not reconnect the WebSocket
+  useEffect(() => {
+    onEventRef.current = onEvent;
+  }, [onEvent]);
 
   useEffect(() => {
     if (userId === null) {
@@ -46,12 +49,14 @@ export function useWebSocket(userId: number | null): UseWebSocketResult {
     socket.onmessage = (event: MessageEvent<string>) => {
       if (!isCurrent) return;
       try {
-        const data = JSON.parse(event.data) as PresenceEvent | Record<string, unknown>;
+        const data = JSON.parse(event.data) as WsServerEvent;
         console.debug('[WS] Received event:', data);
 
         if (data.type === 'presence' && Array.isArray(data.online_users)) {
-          setOnlineUserIds(data.online_users as number[]);
+          setOnlineUserIds(data.online_users);
         }
+
+        onEventRef.current?.(data);
       } catch (err) {
         console.debug('[WS] Failed to parse incoming message:', event.data, err);
       }

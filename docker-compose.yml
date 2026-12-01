@@ -56,6 +56,22 @@ services:
         aliases:
           - backend
 
+  frontend:
+    build:
+      context: .
+      dockerfile: docker/frontend.Dockerfile
+    container_name: frontend
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3000:80"
+    depends_on:
+      backend:
+        condition: service_started
+    networks:
+      chat-network:
+        aliases:
+          - frontend
+
   adminer:
     image: adminer:4
     container_name: adminer
