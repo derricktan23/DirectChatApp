@@ -75,27 +75,6 @@ export function App() {
     });
   }, []);
 
-  // Load saved 1-to-1 chat history from PostgreSQL whenever a contact is selected
-  useEffect(() => {
-    if (!currentUser || !selectedUser) return;
-    let active = true;
-    const roomId = makeRoomId(currentUser.id, selectedUser.id);
-
-    getRoomMessages(currentUser.id, selectedUser.id)
-      .then((history) => {
-        if (!active) return;
-        mergeMessages(roomId, history);
-      })
-      .catch((err) => {
-        if (!active) return;
-        console.debug('[API] Failed to load room history:', err);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [currentUser, selectedUser, mergeMessages]);
-
   const markMessagesDelivered = useCallback((messageIds: number[]) => {
     const idSet = new Set(messageIds);
     setMessagesByRoom((prev) => {
@@ -160,6 +139,27 @@ export function App() {
     currentUser?.id ?? null,
     handleWsEvent,
   );
+
+  // Load saved 1-to-1 chat history when selecting a contact or reconnecting
+  useEffect(() => {
+    if (!currentUser || !selectedUser) return;
+    let active = true;
+    const roomId = makeRoomId(currentUser.id, selectedUser.id);
+
+    getRoomMessages(currentUser.id, selectedUser.id)
+      .then((history) => {
+        if (!active) return;
+        mergeMessages(roomId, history);
+      })
+      .catch((err) => {
+        if (!active) return;
+        console.debug('[API] Failed to load room history:', err);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [currentUser, selectedUser, connectionStatus, mergeMessages]);
 
   const handleLoginSuccess = (user: User) => {
     setCurrentUser(user);
